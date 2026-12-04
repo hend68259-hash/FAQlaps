@@ -104,7 +104,7 @@ def ask_gemini(user_text="", voice_bytes=None, mime_type="audio/ogg"):
         user_histories = user_histories[-20:]
 
     last_err = ""
-    for model_name in ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.5-flash-lite"]:
+    for model_name in ["gemini-2.5-flash"]:
         try:
             response = client_ai.models.generate_content(
                 model=model_name,
@@ -140,7 +140,9 @@ async def handle_bot_chat(event):
     elif not text_content:
         return
 
-    reply_text = ask_gemini(user_text=text_content, voice_bytes=voice_bytes, mime_type=mime_type)
+    thinking = await event.respond("⏳...")
+    reply_text = await asyncio.to_thread(ask_gemini, text_content, voice_bytes, mime_type)
+    await thinking.delete()
     if not reply_text or reply_text.startswith("ERR_DETAIL:"):
         await event.respond(f"⚠️ تعذر الاتصال حالياً:\n`{reply_text}`")
         return

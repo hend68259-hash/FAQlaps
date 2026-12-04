@@ -1,0 +1,3 @@
+telethon
+google-genai
+edge-tts
