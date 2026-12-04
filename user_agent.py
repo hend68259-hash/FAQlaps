@@ -5,20 +5,30 @@ import json
 import re
 from datetime import datetime, timezone, timedelta
 import edge_tts
-import qrcode
 from telethon import TelegramClient, events
 from google import genai
 from google.genai import types
 
 API_ID = 34493065
 API_HASH = "edaa2433f03a370ccc0986c0fe985b3e"
-GEMINI_API_KEY = open(".env").read().strip().split("=", 1)[1]
+
+env_vars = {}
+if os.path.exists(".env"):
+    with open(".env", "r", encoding="utf-8") as ef:
+        for line in ef:
+            if "=" in line:
+                k, v = line.strip().split("=", 1)
+                env_vars[k] = v
+
+GEMINI_API_KEY = env_vars.get("GEMINI_API_KEY", "")
+BOT_TOKEN = env_vars.get("BOT_TOKEN", "")
 
 client_ai = genai.Client(api_key=GEMINI_API_KEY)
 tg_client = TelegramClient('fatom_personal_session', API_ID, API_HASH)
+bot_client = TelegramClient('fatom_bot_interface', API_ID, API_HASH)
 
 SYSTEM_PROMPT = """
-أنت المساعد الشخصي الذكي لـ فطوم (فاطمة القحطاني) على حسابها الشخصي في تليجرام.
+أنت المساعد الشخصي الذكي لـ فطوم (فاطمة القحطاني) على تليجرام.
 تحدث معها بعقل Gemini الكامل وبأسلوب طبيعي، ذكي، ومفتوح.
 
 قواعد تنفيذ المهام الخاصة (مهمة جداً):
@@ -40,6 +50,7 @@ SYSTEM_PROMPT = """
 """
 
 user_histories = []
+OWNER_ID = None
 
 async def find_dialog_entity(target_name: str):
     async for dialog in tg_client.iter_dialogs():
@@ -108,10 +119,14 @@ def ask_gemini(user_text="", voice_bytes=None, mime_type="audio/ogg"):
             time.sleep(2)
     return f"ERR_DETAIL: {last_err}"
 
-@tg_client.on(events.NewMessage(chats='me'))
-async def handle_saved_messages(event):
+@bot_client.on(events.NewMessage(incoming=True))
+async def handle_bot_chat(event):
+    if not event.is_private or (OWNER_ID and event.sender_id != OWNER_ID):
+        return
+
     text_content = event.text or ""
-    if text_content.startswith(("🤖", "✅", "❌", "⚠️", "🎨", "🎬", "⏰")):
+    if text_content.strip() == "/start":
+        await event.respond("أهلاً فطوم ✨ أنا جاهز الآن كمساعدكِ الشخصي المستقل، وكل رسائلكِ وتذكيراتكِ أرسلها مباشرة من حسابكِ الأساسي!")
         return
 
     voice_bytes = None
@@ -127,7 +142,7 @@ async def handle_saved_messages(event):
 
     reply_text = ask_gemini(user_text=text_content, voice_bytes=voice_bytes, mime_type=mime_type)
     if not reply_text or reply_text.startswith("ERR_DETAIL:"):
-        await event.reply(f"⚠️ تعذر الاتصال حالياً:\n`{reply_text}`")
+        await event.respond(f"⚠️ تعذر الاتصال حالياً:\n`{reply_text}`")
         return
 
     user_histories.append(types.Content(role="model", parts=[types.Part.from_text(text=reply_text)]))
@@ -141,20 +156,20 @@ async def handle_saved_messages(event):
             try:
                 footer_sig = "\n\n<blockquote><code>مُرسلة عبر مساعد فطوم الذكي ✨</code></blockquote>"
                 await tg_client.send_message(entity, f"{msg_text}{footer_sig}", parse_mode="html")
-                await event.reply(f"✅ تم الإرسال من حسابكِ الأساسي إلى **{matched_name}**:\n\n«{msg_text}»")
+                await event.respond(f"✅ تم الإرسال من حسابكِ الأساسي إلى **{matched_name}**:\n\n«{msg_text}»")
             except Exception as e:
-                await event.reply(f"❌ فشل الإرسال: {e}")
+                await event.respond(f"❌ فشل الإرسال: {e}")
         else:
-            await event.reply(f"⚠️ لم أجد محادثة باسم '{target_name}' في حسابكِ.")
+            await event.respond(f"⚠️ لم أجد محادثة باسم '{target_name}' في حسابكِ.")
         return
 
     img_match = re.search(r'\[\[IMAGE:(.*?)\]\]', reply_text, re.DOTALL)
     if img_match:
         prompt_en = img_match.group(1).strip()
-        wait_msg = await event.reply("🎨 جاري توليد الصورة...")
+        wait_msg = await event.respond("🎨 جاري توليد الصورة...")
         try:
             img_path = await asyncio.to_thread(generate_image_file, prompt_en)
-            await tg_client.send_file('me', img_path, caption="✨ تم توليد الصورة")
+            await bot_client.send_file(event.chat_id, img_path, caption="✨ تم توليد الصورة")
             await wait_msg.delete()
             os.remove(img_path)
         except Exception as e:
@@ -164,10 +179,10 @@ async def handle_saved_messages(event):
     vid_match = re.search(r'\[\[VIDEO:(.*?)\]\]', reply_text, re.DOTALL)
     if vid_match:
         prompt_en = vid_match.group(1).strip()
-        wait_msg = await event.reply("🎬 جاري توليد الفيديو...")
+        wait_msg = await event.respond("🎬 جاري توليد الفيديو...")
         try:
             vid_path = await asyncio.to_thread(generate_video_file, prompt_en)
-            await tg_client.send_file('me', vid_path, caption="🎬 تم توليد الفيديو")
+            await bot_client.send_file(event.chat_id, vid_path, caption="🎬 تم توليد الفيديو")
             await wait_msg.delete()
             os.remove(vid_path)
         except Exception as e:
@@ -189,17 +204,17 @@ async def handle_saved_messages(event):
             reminders.append({"chat_id": entity.id, "name": matched_name, "day": day_code, "time": time_str, "text": rem_text, "last_sent": ""})
             with open("personal_reminders.json", "w", encoding="utf-8") as rf:
                 json.dump(reminders, rf, ensure_ascii=False, indent=2)
-            await event.reply(f"⏰ تم ضبط التذكير من حسابكِ لـ **{matched_name}** الساعة **{time_str}** بتوقيت السعودية:\n\n«{rem_text}»")
+            await event.respond(f"⏰ تم ضبط التذكير من حسابكِ لـ **{matched_name}** الساعة **{time_str}** بتوقيت السعودية:\n\n«{rem_text}»")
         else:
-            await event.reply(f"⚠️ لم أجد قروب أو شخص باسم '{target_group}' في محادثاتكِ.")
+            await event.respond(f"⚠️ لم أجد قروب أو شخص باسم '{target_group}' في محادثاتكِ.")
         return
 
     if is_voice_request:
         voice_file = await text_to_voice_note(reply_text)
-        await tg_client.send_file('me', voice_file, voice_note=True)
+        await bot_client.send_file(event.chat_id, voice_file, voice_note=True)
         os.remove(voice_file)
     else:
-        await event.reply(f"🤖 {reply_text}")
+        await event.respond(reply_text)
 
 async def daily_reminder_worker():
     sa_tz = timezone(timedelta(hours=3))
@@ -224,24 +239,14 @@ async def daily_reminder_worker():
             print(f"خطأ في المؤقت: {e}")
         await asyncio.sleep(20)
 
-async def login_with_qr():
+async def main():
+    global OWNER_ID
     await tg_client.connect()
-    while not await tg_client.is_user_authorized():
-        qr = await tg_client.qr_login()
-        q = qrcode.QRCode(border=2)
-        q.add_data(qr.url)
-        q.make_image(fill_color="black", back_color="white").save("qr.png")
-        print("\n📱 افتحي الإعدادات > الأجهزة > ربط جهاز سطح مكتب، وامسحي الكود الآن (يتجدد تلقائياً كل 30 ثانية):\n")
-        q.print_ascii(invert=True)
-        try:
-            await qr.wait(timeout=28)
-        except Exception:
-            print("🔄 انتهت المهلة، جاري توليد كود جديد...")
-    if os.path.exists("qr.png"):
-        os.remove("qr.png")
-    print("✅ تم تسجيل الدخول بنجاح عبر مسح الكود!")
+    me = await tg_client.get_me()
+    OWNER_ID = me.id
+    await bot_client.start(bot_token=BOT_TOKEN)
+    print(f"✅ تم الربط بنجاح! محادثتكِ مع البوت مستقلة، والإرسال يتم من حساب {me.first_name}")
+    tg_client.loop.create_task(daily_reminder_worker())
+    await bot_client.run_until_disconnected()
 
-print("🚀 جاري تجهيز المساعد الشخصي...")
-tg_client.loop.run_until_complete(login_with_qr())
-tg_client.loop.create_task(daily_reminder_worker())
-tg_client.run_until_disconnected()
+tg_client.loop.run_until_complete(main())
