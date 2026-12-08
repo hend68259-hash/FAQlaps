@@ -104,7 +104,7 @@ def ask_gemini(user_text="", voice_bytes=None, mime_type="audio/ogg"):
         user_histories = user_histories[-20:]
 
     last_err = ""
-    for model_name in ["gemini-2.5-flash"]:
+    for model_name in ["gemini-3.5-flash-lite"]:
         try:
             response = client_ai.models.generate_content(
                 model=model_name,
