@@ -28,7 +28,7 @@ if os.path.exists(".env"):
                 k, v = line.strip().split("=", 1)
                 env_vars[k] = v
 
-GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
+GEMINI_API_KEY = env_vars.get("GEMINI_API_KEY", os.environ.get("GEMINI_API_KEY", "")).strip("\"\x27 ")
 BOT_TOKEN = env_vars.get("BOT_TOKEN", "")
 
 client_ai = genai.Client(api_key=GEMINI_API_KEY)
