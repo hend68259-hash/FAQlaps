@@ -1,3 +1,11 @@
+
+import os
+if os.path.exists(".env"):
+    for line in open(".env", encoding="utf-8"):
+        if "=" in line and not line.strip().startswith("#"):
+            k, v = line.strip().split("=", 1)
+            os.environ[k.strip()] = v.strip()
+
 import asyncio
 import time
 import os
@@ -20,7 +28,7 @@ if os.path.exists(".env"):
                 k, v = line.strip().split("=", 1)
                 env_vars[k] = v
 
-GEMINI_API_KEY = env_vars.get("GEMINI_API_KEY", "")
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
 BOT_TOKEN = env_vars.get("BOT_TOKEN", "")
 
 client_ai = genai.Client(api_key=GEMINI_API_KEY)
@@ -50,7 +58,7 @@ SYSTEM_PROMPT = """
 """
 
 user_histories = []
-OWNER_ID = None
+OWNER_ID = 5357872906
 
 async def find_dialog_entity(target_name: str):
     async for dialog in tg_client.iter_dialogs():
@@ -104,7 +112,7 @@ def ask_gemini(user_text="", voice_bytes=None, mime_type="audio/ogg"):
         user_histories = user_histories[-20:]
 
     last_err = ""
-    for model_name in ["gemini-3.6-flash"]:
+    for model_name in ["gemini-3.5-flash-lite", "gemini-3.6-flash"]:
         try:
             response = client_ai.models.generate_content(
                 model=model_name,
@@ -118,6 +126,14 @@ def ask_gemini(user_text="", voice_bytes=None, mime_type="audio/ogg"):
             print(f"❌ {last_err}")
             time.sleep(2)
     return f"ERR_DETAIL: {last_err}"
+
+
+async def generate_saudi_voice(text, out_path="reply_voice.mp3"):
+    clean = re.sub(r"[*_`~#<>\[\]]", "", text)
+    clean = clean.replace("فطوم", "فَطُّوم")
+    communicate = edge_tts.Communicate(clean, "ar-SA-HamedNeural", rate="+5%")
+    await communicate.save(out_path)
+    return out_path
 
 @bot_client.on(events.NewMessage(incoming=True))
 async def handle_bot_chat(event):
@@ -245,9 +261,9 @@ async def main():
     global OWNER_ID
     await tg_client.connect()
     me = await tg_client.get_me()
-    OWNER_ID = me.id
+    OWNER_ID = me.id if me else 5357872906
     await bot_client.start(bot_token=BOT_TOKEN)
-    print(f"✅ تم الربط بنجاح! محادثتكِ مع البوت مستقلة، والإرسال يتم من حساب {me.first_name}")
+    print(f"✅ تم الربط بنجاح! محادثتكِ مع البوت مستقلة، والإرسال يتم من حساب {me.first_name if me else 'فطوم'}")
     tg_client.loop.create_task(daily_reminder_worker())
     await bot_client.run_until_disconnected()
 
